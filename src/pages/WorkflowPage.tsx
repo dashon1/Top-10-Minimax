@@ -44,22 +44,27 @@ export function WorkflowPage() {
 
   useEffect(() => {
     loadData()
+  }, []) // Only run once on mount
+
+  // Separate effect for realtime subscriptions
+  useEffect(() => {
+    if (!selectedProject) return
 
     // Real-time subscriptions
     const channel = supabase
       .channel('workflow-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workflow_runs' }, () => {
-        if (selectedProject) loadWorkflowRuns(selectedProject.id)
+        loadWorkflowRuns(selectedProject.id)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'video_renders' }, () => {
-        if (selectedProject) loadRenders(selectedProject.id)
+        loadRenders(selectedProject.id)
       })
       .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [selectedProject])
+  }, [selectedProject?.id])
 
   // Auto-polling for video renders in progress
   useEffect(() => {
@@ -91,7 +96,7 @@ export function WorkflowPage() {
     }
   }, [selectedProject, renders, polling])
 
-  async function loadData() {
+  async function loadData(forceRefresh = false) {
     setLoading(true)
     try {
       const { data } = await supabase
@@ -101,9 +106,14 @@ export function WorkflowPage() {
 
       setProjects(data || [])
       if (data && data.length > 0) {
-        setSelectedProject(data[0])
-        await loadWorkflowRuns(data[0].id)
-        await loadRenders(data[0].id)
+        // Only set selectedProject if none is selected or forceRefresh
+        const projectToUse = (!selectedProject || forceRefresh) ? data[0] : 
+          data.find(p => p.id === selectedProject.id) || data[0]
+        if (!selectedProject || selectedProject.id !== projectToUse.id) {
+          setSelectedProject(projectToUse)
+        }
+        await loadWorkflowRuns(projectToUse.id)
+        await loadRenders(projectToUse.id)
       }
     } finally {
       setLoading(false)
